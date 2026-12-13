@@ -1360,10 +1360,10 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
 
     // Optional default cloud credentials (can also be configured & saved via UI in "Backup & Tarif")
     const CLOUD_DEFAULTS = {
-      mode: 'LOCAL_ONLY', // 'LOCAL_ONLY' | 'SUPABASE' | 'FIREBASE'
+      mode: 'SUPABASE', // 'LOCAL_ONLY' | 'SUPABASE' | 'FIREBASE'
       workspaceId: 'argamingboost_main',
-      supabaseUrl: '',
-      supabaseAnonKey: '',
+      supabaseUrl: 'https://ratoomdiwngvbjlpqslm.supabase.co',
+      supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJhdG9vbWRpd25ndmJqbHBxc2xtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMzYxOTMsImV4cCI6MjExMjcxMjE5M30.6NV_aU9ojytEe_3E9uY-LwrbAZdgvYmxJ2p9DddiZbM',
       supabaseTable: 'maplepilot_state',
       firebaseApiKey: '',
       firebaseProjectId: '',
