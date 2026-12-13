@@ -2221,73 +2221,78 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
       return flags;
     }
 
-    function getPilotUnpaidSummary(pilotName) {
-  const unpaidLogs = appState.logs.filter(l => l.pilot === pilotName && l.status !== 'Paid' && l.status !== 'Flagged');
-  const hours = unpaidLogs.reduce((s, l) => s + l.hours, 0);
-  const gross = unpaidLogs.reduce((s, l) => s + getLogWage(l), 0);
-  const adj = appState.adjustments[pilotName] || { bonus: 0, deduction: 0 };
-  
-  // Hapus syarat (gross > 0) agar bonus tetap dihitung & tampil di Take-Home Pay maupun Dashboard Pilot
-  const bonus = Number(adj.bonus) || 0;
-  const deduction = Number(adj.deduction) || 0;
-  const net = Math.max(0, gross + bonus - deduction);
-  
-  return { unpaidLogs, hours, gross, bonus, deduction, net };
+function getPilotUnpaidSummary(pilotName) {
+      const unpaidLogs = appState.logs.filter(l => l.pilot === pilotName && l.status !== 'Paid' && l.status !== 'Flagged');
+      const hours = unpaidLogs.reduce((s, l) => s + l.hours, 0);
+      const gross = unpaidLogs.reduce((s, l) => s + getLogWage(l), 0);
+      const adj = appState.adjustments[pilotName] || { bonus: 0, deduction: 0 };
 
+      const bonus = Number(adj.bonus) || 0;
+      const deduction = Number(adj.deduction) || 0;
+      const net = Math.max(0, gross + bonus - deduction);
+
+      return { unpaidLogs, hours, gross, bonus, deduction, net };
     }
 
- // -----------------------------------------------------------------------
-    // Fungsi Update Bonus Realtime (Debounced Push + Instant UI Update)
     // -----------------------------------------------------------------------
-let adjustmentPushTimer = null;
+    // REALTIME BONUS & KASBON UPDATE + CROSS-TAB & AUTO CLOUD SYNC
+    // -----------------------------------------------------------------------
+    let adjustmentPushTimer = null;
 
-function handleAdjustmentInput(pilotName, field, rawValue) {
-  if (!appState.adjustments[pilotName]) {
-    appState.adjustments[pilotName] = { bonus: 0, deduction: 0 };
-  }
-  appState.adjustments[pilotName][field] = Math.max(0, Number(rawValue) || 0);
+    function handleAdjustmentInput(pilotName, field, rawValue) {
+      const num = Math.max(0, parseInt(rawValue, 10) || 0);
+      if (!appState.adjustments[pilotName]) {
+        appState.adjustments[pilotName] = { bonus: 0, deduction: 0 };
+      }
+      appState.adjustments[pilotName][field] = num;
 
-  // Simpan ke localStorage langsung
-  try {
-    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
-  } catch (e) {}
+      try {
+        localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {}
 
-  // Update angka Take-Home Pay di baris tabel admin secara instan tanpa mereset fokus input
-  const summary = getPilotUnpaidSummary(pilotName);
-  const netCell = document.getElementById(`netPayCell_${pilotName}`);
-  if (netCell) {
-    netCell.textContent = formatRp(summary.net);
-  }
+      // Update kolom Take-Home Pay di baris tabel admin secara instan
+      const summary = getPilotUnpaidSummary(pilotName);
+      const netCell = document.getElementById(`netPayCell_${pilotName}`);
+      if (netCell) {
+        netCell.textContent = formatRp(summary.net);
+      }
 
-// Sinkronisasi realtime jika Admin dan Pilot dibuka di 2 tab berbeda pada browser yang sama
-window.addEventListener('storage', (event) => {
-  if (event.key === APP_STORAGE_KEY && event.newValue) {
-    try {
-      const parsed = JSON.parse(event.newValue);
-      applyRemotePayloadSafely(parsed, 'realtime');
-    } catch (e) {}
-  }
-});
+      // Update KPI Total Gaji Belum Lunas secara instan
+      let totalPendingPayroll = 0;
+      PILOT_NAMES.forEach(p => {
+        totalPendingPayroll += getPilotUnpaidSummary(p).net;
+      });
+      const kpiPendingEl = document.getElementById('kpiPendingPayroll');
+      if (kpiPendingEl) {
+        kpiPendingEl.textContent = formatRp(totalPendingPayroll);
+      }
 
-// Auto-connect ke Cloud (Supabase / Firebase) saat aplikasi dibuka
-document.addEventListener('DOMContentLoaded', () => {
-  if (cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
-    connectAndSubscribeCloud();
-  }
-});
-
-
-  
-  // Kirim ke Cloud (Supabase / Firebase) secara realtime setelah jeda ketik 500ms
-  clearTimeout(adjustmentPushTimer);
-  adjustmentPushTimer = setTimeout(() => {
-    if (!isApplyingRemoteState && cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
-      pushStateToCloud(true);
+      // Push ke Cloud (Supabase / Firebase) secara realtime 400ms setelah ketik
+      clearTimeout(adjustmentPushTimer);
+      adjustmentPushTimer = setTimeout(() => {
+        if (!isApplyingRemoteState && cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
+          pushStateToCloud(true);
+        }
+      }, 400);
     }
-  }, 500);
-}
 
-    
+    // Sinkronisasi realtime jika Admin dan Pilot dibuka di 2 tab berbeda pada browser yang sama
+    window.addEventListener('storage', (event) => {
+      if (event.key === APP_STORAGE_KEY && event.newValue) {
+        try {
+          const parsed = JSON.parse(event.newValue);
+          applyRemotePayloadSafely(parsed, 'realtime');
+        } catch (e) {}
+      }
+    });
+
+    // Auto-connect ke Cloud (Supabase / Firebase) saat halaman dibuka di perangkat mana pun
+    window.addEventListener('load', () => {
+      if (cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
+        connectAndSubscribeCloud();
+      }
+    });
+
     // -----------------------------------------------------------------------
     // ADMIN TAB SWITCHER & TAB 1: OPERASIONAL & GAJI
     // -----------------------------------------------------------------------
@@ -2342,21 +2347,23 @@ document.addEventListener('DOMContentLoaded', () => {
             <td class="py-2.5 px-3 text-right font-mono">${formatRp(sum.gross)}</td>
             <td class="py-2.5 px-3 text-right">
               <input type="number" step="5000" min="0" value="${adj.bonus || 0}"
+                oninput="handleAdjustmentInput('${pilot}', 'bonus', this.value)"
                 onchange="updatePilotAdjustment('${pilot}', 'bonus', this.value)"
                 class="rpg-input w-24 rounded-lg px-2 py-1 text-right font-mono text-emerald-800 font-bold">
             </td>
             <td class="py-2.5 px-3 text-right">
               <input type="number" step="5000" min="0" value="${adj.deduction || 0}"
+                oninput="handleAdjustmentInput('${pilot}', 'deduction', this.value)"
                 onchange="updatePilotAdjustment('${pilot}', 'deduction', this.value)"
                 class="rpg-input w-24 rounded-lg px-2 py-1 text-right font-mono text-red-800 font-bold">
             </td>
-            <td class="py-2.5 px-3 text-right font-mono font-extrabold text-amber-900">${formatRp(sum.net)}</td>
+            <td id="netPayCell_${pilot}" class="py-2.5 px-3 text-right font-mono font-extrabold text-amber-900">${formatRp(sum.net)}</td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1.5">
                 <button type="button" onclick="openPayslipModal('${pilot}')" class="rpg-btn-wood px-2.5 py-1 rounded-lg text-[11px]">
                   Slip Gaji
                 </button>
-                <button type="button" onclick="markPilotAllPaid('${pilot}')" ${sum.unpaidLogs.length === 0 ? 'disabled' : ''} class="rpg-btn-gold px-2.5 py-1 rounded-lg text-[11px] disabled:opacity-40 disabled:cursor-not-allowed">
+                <button type="button" onclick="markPilotAllPaid('${pilot}')" ${sum.unpaidLogs.length === 0 && sum.net === 0 ? 'disabled' : ''} class="rpg-btn-gold px-2.5 py-1 rounded-lg text-[11px] disabled:opacity-40 disabled:cursor-not-allowed">
                   Lunasi
                 </button>
               </div>
@@ -2375,7 +2382,6 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('kpiPaidPayroll').textContent = formatRp(paidTotal);
       document.getElementById('kpiAnomalyCount').textContent = `${anomalyCount} Sesi Anomali/Flagged`;
 
-      // Populate filters
       const fPilot = document.getElementById('filterPilot');
       const curPilot = fPilot.value;
       fPilot.innerHTML = `<option value="ALL">Semua Pilot</option>` + PILOT_NAMES.map(p => `<option value="${p}" ${p === curPilot ? 'selected' : ''}>${p}</option>`).join('');
@@ -2402,7 +2408,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const dist = getDistributor(log.distributorId);
         const wage = getLogWage(log);
         const rateUsed = (log.status === 'Paid' && log.paidRate) ? log.paidRate : dist.rate;
-        const mesosHr = log.hours > 0 ? log.mesos / log.hours : 0;
         const anomalies = getLogAnomalies(log, teamAvg);
 
         let badgeClass = 'badge-pending';
@@ -2501,7 +2506,6 @@ document.addEventListener('DOMContentLoaded', () => {
         afterCap: `End of Session — Lv. ${log.lvEnd} (+${formatNum(log.mesos)} Mesos)`
       };
 
-      // Clean out empty placeholder session if it's the only blank entry
       if (
         appState.customerReport.sessions.length === 1 &&
         !appState.customerReport.sessions[0].ign &&
@@ -2515,7 +2519,6 @@ document.addEventListener('DOMContentLoaded', () => {
           s => s.sourceLogId === log.id || s.id === ('cs_' + log.id)
         );
         if (existingIdx >= 0) {
-          // Preserve custom captions/images if admin already edited them and log has empty image
           const prev = appState.customerReport.sessions[existingIdx];
           appState.customerReport.sessions[existingIdx] = {
             ...prev,
@@ -2554,9 +2557,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function markPilotAllPaid(pilotName) {
       const sum = getPilotUnpaidSummary(pilotName);
-      if (sum.unpaidLogs.length === 0) return;
-      const bonus = Number(adj.bonus) || 0;
-      const deduction = Number(adj.deduction) || 0;
+      if (sum.unpaidLogs.length === 0 && sum.net === 0) return;
       showConfirm(
         `Lunasi Gaji ${pilotName}?`,
         `Tandai ${sum.unpaidLogs.length} sesi milik ${pilotName} sebagai PAID dengan total Take-Home Pay ${formatRp(sum.net)}?`,
@@ -2591,7 +2592,6 @@ document.addEventListener('DOMContentLoaded', () => {
       );
     }
 
-    // Admin Add Manual Log Modal
     function openAdminAddLogModal() {
       document.getElementById('mLogPilot').innerHTML = PILOT_NAMES.map(p => `<option value="${p}">${p}</option>`).join('');
       document.getElementById('mLogDistributor').innerHTML = appState.distributors.map(d => `<option value="${d.id}">${d.name} (${formatRp(d.rate)}/j)</option>`).join('');
@@ -2608,6 +2608,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function handleAdminAddLogSubmit(e) {
+      e.preventDefault();
+      const newLog = {
+        id: 'log_' + Date.now(),
+        date: document.getElementById('mLogDate').value,
+        orderId: document.getElementById('mLogOrderId').value.trim(),
+        pilot: document.getElementById('mLogPilot').value,
+        ign: document.getElementById('mLogIgn').value.trim(),
+        distributorId: document.getElementById('mLogDistributor').value,
+        startTime: '',
+        endTime: '',
+        hours: parseFloat(document.getElementById('mLogHours').value) || 1,
+        lvStart: parseInt(document.getElementById('mLogLvStart').value, 10) || 1,
+        lvEnd: parseInt(document.getElementById('mLogLvEnd').value, 10) || 1,
+        expGain: parseInt(document.getElementById('mLogExpGain').value, 10) || 0,
+        mapSpot: document.getElementById('mLogMapSpot').value.trim(),
+        mesos: parseInt(document.getElementById('mLogMesos').value, 10) || 0,
+        notes: document.getElementById('mLogNotes').value.trim(),
+        status: 'Verified',
+        paidRate: null
+      };
+      appState.logs.unshift(newLog);
+      addAuditRecord(`Menambahkan sesi manual untuk ${newLog.pilot} (${newLog.hours} jam).`);
+      saveAppState();
+      closeAdminAddLogModal();
+      renderAdminOpsTab();
+      showToast('Sesi manual berhasil ditambahkan.');
+    }
       e.preventDefault();
       const newLog = {
         id: 'log_' + Date.now(),
