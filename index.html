@@ -2222,14 +2222,18 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
     }
 
     function getPilotUnpaidSummary(pilotName) {
-      const unpaidLogs = appState.logs.filter(l => l.pilot === pilotName && l.status !== 'Paid' && l.status !== 'Flagged');
-      const hours = unpaidLogs.reduce((s, l) => s + l.hours, 0);
-      const gross = unpaidLogs.reduce((s, l) => s + getLogWage(l), 0);
-      const adj = appState.adjustments[pilotName] || { bonus: 0, deduction: 0 };
-      const bonus = gross > 0 ? (Number(adj.bonus) || 0) : 0;
-      const deduction = gross > 0 ? (Number(adj.deduction) || 0) : 0;
-      const net = Math.max(0, gross + bonus - deduction);
-      return { unpaidLogs, hours, gross, bonus, deduction, net };
+  const unpaidLogs = appState.logs.filter(l => l.pilot === pilotName && l.status !== 'Paid' && l.status !== 'Flagged');
+  const hours = unpaidLogs.reduce((s, l) => s + l.hours, 0);
+  const gross = unpaidLogs.reduce((s, l) => s + getLogWage(l), 0);
+  const adj = appState.adjustments[pilotName] || { bonus: 0, deduction: 0 };
+  
+  // Hapus syarat (gross > 0) agar bonus tetap dihitung & tampil di Take-Home Pay maupun Dashboard Pilot
+  const bonus = Number(adj.bonus) || 0;
+  const deduction = Number(adj.deduction) || 0;
+  const net = Math.max(0, gross + bonus - deduction);
+  
+  return { unpaidLogs, hours, gross, bonus, deduction, net };
+
     }
 
     // -----------------------------------------------------------------------
