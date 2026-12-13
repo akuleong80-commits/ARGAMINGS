@@ -1360,17 +1360,16 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
 
     // Optional default cloud credentials (can also be configured & saved via UI in "Backup & Tarif")
     const CLOUD_DEFAULTS = {
-      mode: 'LOCAL_ONLY', // 'LOCAL_ONLY' | 'SUPABASE' | 'FIREBASE'
-      workspaceId: 'argamingboost_main',
-      supabaseUrl: '',
-      supabaseAnonKey: '',
-      supabaseTable: 'maplepilot_state',
-      firebaseApiKey: '',
-      firebaseProjectId: '',
-      firebaseAppId: '',
-      firebaseCollection: 'maplepilot_state'
+  mode: 'SUPABASE',
+  workspaceId: 'argamingboost_main',
+  supabaseUrl: 'https://taonccfeqtxnmoglcbpv.supabase.co', // <-- isi URL Supabase Anda
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRhb25jY2ZlcXR4bm1vZ2xjYnB2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMTQyMTksImV4cCI6MjExMjY5MDIxOX0.6_W-fIQ6W3lb_RcaSinjrQot1CIF8ILiQacTzAKQJhY',       // <-- isi Anon Key Supabase Anda
+  supabaseTable: 'maplepilot_state',
+  firebaseApiKey: '',
+  firebaseProjectId: '',
+  firebaseAppId: '',
+  firebaseCollection: 'maplepilot_state'
     };
-
     const ACCOUNTS = [
       { id: 'archy', pass: 'pilot123', role: 'pilot', pilotName: 'Archy', label: 'Archy' },
       { id: 'sondong', pass: 'pilot123', role: 'pilot', pilotName: 'Sondong', label: 'Sondong' },
@@ -1700,6 +1699,7 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
     let lastLocalPushTimestamp = 0;
 
     function loadCloudConfig() {
+    return { ...CLOUD_DEFAULTS }; {
       try {
         const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
         if (raw) {
@@ -2555,7 +2555,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function markPilotAllPaid(pilotName) {
       const sum = getPilotUnpaidSummary(pilotName);
       if (sum.unpaidLogs.length === 0) return;
-
+      const bonus = Number(adj.bonus) || 0;
+      const deduction = Number(adj.deduction) || 0;
       showConfirm(
         `Lunasi Gaji ${pilotName}?`,
         `Tandai ${sum.unpaidLogs.length} sesi milik ${pilotName} sebagai PAID dengan total Take-Home Pay ${formatRp(sum.net)}?`,
@@ -3717,7 +3718,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
         connectAndSubscribeCloud();
       }
+      if (cloudConfig.mode !== 'LOCAL_ONLY') {
+        connectAndSubscribeCloud();
+    } 
     });
+     
+      
   </script>
 </body>
 </html>
