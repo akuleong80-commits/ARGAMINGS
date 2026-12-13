@@ -39,7 +39,152 @@
       }
     }
   </script>
+<script>
+// Penyimpanan sesi pilot (bisa dihubungkan ke state / Firebase / Supabase Anda)
+const PILOT_SESSIONS_KEY = 'argaming_pilot_sessions_v1';
 
+function getPilotSessions() {
+  try {
+    return JSON.parse(localStorage.getItem(PILOT_SESSIONS_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function savePilotSessions(sessions) {
+  localStorage.setItem(PILOT_SESSIONS_KEY, JSON.stringify(sessions));
+}
+
+// Kompres gambar otomatis (maks lebar 1024px, kualitas 0.72) agar ringan saat disimpan/ditarik ke report
+function compressImageFile(file, maxWidth = 1024, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve('');
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = event.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// TAHAP 1: Pilot mulai sesi & wajib upload BEFORE SS
+async function startPilotSession({ orderId, pilotName, ignJob, mapSpot, startTime, startLevelText, startMesos, beforeFile }) {
+  if (!beforeFile) {
+    throw new Error('BEFORE SS wajib diunggah saat memulai sesi.');
+  }
+  const beforeSS = await compressImageFile(beforeFile);
+  const sessions = getPilotSessions();
+
+  const newSession = {
+    id: 'SES-' + Date.now(),
+    orderId: orderId.trim(),
+    pilotName: pilotName || 'Pilot',
+    ignJob: ignJob.trim(),
+    mapSpot: mapSpot.trim() || '-',
+    date: new Date().toISOString().slice(0, 10),
+    startTime: startTime || new Date().toTimeString().slice(0, 5),
+    endTime: '',
+    durationHours: 0,
+    startLevelText: startLevelText.trim(),
+    endLevelText: '',
+    progressSummary: '',
+    startMesos: Number(startMesos) || 0,
+    endMesos: 0,
+    netMesos: 0,
+    beforeSS,
+    afterSS: '',
+    status: 'IN_PROGRESS',
+    reportSent: false
+  };
+
+  sessions.push(newSession);
+  savePilotSessions(sessions);
+  return newSession;
+}
+
+// TAHAP 2: Pilot selesai sesi, isi hasil akhir & wajib upload AFTER SS
+async function finishPilotSession({ sessionId, endTime, endLevelText, progressSummary, endMesos, afterFile }) {
+  if (!afterFile) {
+    throw new Error('AFTER SS wajib diunggah saat menyelesaikan sesi.');
+  }
+  const sessions = getPilotSessions();
+  const idx = sessions.findIndex((s) => s.id === sessionId);
+  if (idx === -1) {
+    throw new Error('Sesi tidak ditemukan.');
+  }
+
+  const s = sessions[idx];
+  const afterSS = await compressImageFile(afterFile);
+
+  // Hitung durasi jam kerja otomatis dari jam mulai ke jam selesai
+  const [sh, sm] = (s.startTime || '00:00').split(':').map(Number);
+  const [eh, em] = (endTime || '00:00').split(':').map(Number);
+  let diffMins = (eh * 60 + em) - (sh * 60 + sm);
+  if (diffMins < 0) diffMins += 24 * 60; // Antisipasi lewat tengah malam
+  const durationHours = Number((diffMins / 60).toFixed(2));
+
+  const finalEndMesos = Number(endMesos) || 0;
+  const netMesos = finalEndMesos - (Number(s.startMesos) || 0);
+
+  sessions[idx] = {
+    ...s,
+    endTime: endTime || new Date().toTimeString().slice(0, 5),
+    durationHours,
+    endLevelText: endLevelText.trim(),
+    progressSummary: progressSummary.trim() || `${s.startLevelText} -> ${endLevelText.trim()}`,
+    endMesos: finalEndMesos,
+    netMesos,
+    afterSS,
+    status: 'COMPLETED'
+  };
+
+  savePilotSessions(sessions);
+  return sessions[idx];
+}
+
+// ADMIN: Tarik hanya sesi COMPLETED untuk Order ID tertentu ke Customer Report
+function pullCompletedSessionsForOrder(orderId) {
+  return getPilotSessions().filter(
+    (s) => s.orderId.toLowerCase() === orderId.trim().toLowerCase() && s.status === 'COMPLETED'
+  );
+}
+
+// ADMIN: Buat teks ringkasan bahasa Inggris siap paste ke private chat customer
+function buildCustomerChatSummary(orderMeta, completedSessions) {
+  const lines = [
+    `Order ID: ${orderMeta.orderId || '-'}`,
+    `Status: ${orderMeta.status || 'In Progress'}`,
+    orderMeta.note ? `Note: ${orderMeta.note}` : '',
+    `Completed Sessions: ${completedSessions.length}`,
+    ''
+  ].filter(Boolean);
+
+  completedSessions.forEach((s, i) => {
+    lines.push(
+      `Session #${i + 1} (${s.date}) - ${s.ignJob} @ ${s.mapSpot}`,
+      `• Duration: ${s.durationHours} hrs`,
+      `• Progress: ${s.progressSummary}`,
+      `• Net Mesos: ${s.netMesos >= 0 ? '+' : ''}${s.netMesos.toLocaleString()}`,
+      `• Proof: Before SS & After SS attached`,
+      ''
+    );
+  });
+
+  return lines.join('\n').trim();
+}
+</script>
   <style>
     /* MapleStory Classic World Warm Forest & Pixel Grid Background */
     body {
