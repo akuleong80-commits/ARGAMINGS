@@ -1683,7 +1683,37 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
         auditTrail: Array.isArray(raw.auditTrail) ? raw.auditTrail : def.auditTrail
       };
     }
+    function loadAppState() {
+      try {
+        const raw = localStorage.getItem(APP_STORAGE_KEY);
+        if (raw) {
+          const norm = normalizeState(JSON.parse(raw));
+          localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(norm));
+          return norm;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return createDefaultState();
+    }
 
+    function saveAppState() {
+      try {
+        localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        showToast('Penyimpanan penuh! Segera unduh Backup JSON.', 'danger');
+      }
+      if (!isApplyingRemoteState && cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
+        pushStateToCloud(true);
+      }
+    }
+
+    function addAuditRecord(actionText) {
+      const actor = currentSession ? currentSession.label : 'System';
+      const nowStr = new Date().toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+      appState.auditTrail.unshift({ time: nowStr, actor, action: actionText });
+      if (appState.auditTrail.length > 60) appState.auditTrail.length = 60;
+    }
     let appState = loadAppState();
     let currentSession = loadAuthSession();
     let cloudConfig = loadCloudConfig();
