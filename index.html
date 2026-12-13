@@ -2236,6 +2236,58 @@ alter publication supabase_realtime add table public.maplepilot_state;</pre>
 
     }
 
+ // -----------------------------------------------------------------------
+    // Fungsi Update Bonus Realtime (Debounced Push + Instant UI Update)
+    // -----------------------------------------------------------------------
+let adjustmentPushTimer = null;
+
+function handleAdjustmentInput(pilotName, field, rawValue) {
+  if (!appState.adjustments[pilotName]) {
+    appState.adjustments[pilotName] = { bonus: 0, deduction: 0 };
+  }
+  appState.adjustments[pilotName][field] = Math.max(0, Number(rawValue) || 0);
+
+  // Simpan ke localStorage langsung
+  try {
+    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
+  } catch (e) {}
+
+  // Update angka Take-Home Pay di baris tabel admin secara instan tanpa mereset fokus input
+  const summary = getPilotUnpaidSummary(pilotName);
+  const netCell = document.getElementById(`netPayCell_${pilotName}`);
+  if (netCell) {
+    netCell.textContent = formatRp(summary.net);
+  }
+
+// Sinkronisasi realtime jika Admin dan Pilot dibuka di 2 tab berbeda pada browser yang sama
+window.addEventListener('storage', (event) => {
+  if (event.key === APP_STORAGE_KEY && event.newValue) {
+    try {
+      const parsed = JSON.parse(event.newValue);
+      applyRemotePayloadSafely(parsed, 'realtime');
+    } catch (e) {}
+  }
+});
+
+// Auto-connect ke Cloud (Supabase / Firebase) saat aplikasi dibuka
+document.addEventListener('DOMContentLoaded', () => {
+  if (cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
+    connectAndSubscribeCloud();
+  }
+});
+
+
+  
+  // Kirim ke Cloud (Supabase / Firebase) secara realtime setelah jeda ketik 500ms
+  clearTimeout(adjustmentPushTimer);
+  adjustmentPushTimer = setTimeout(() => {
+    if (!isApplyingRemoteState && cloudConfig && cloudConfig.mode !== 'LOCAL_ONLY') {
+      pushStateToCloud(true);
+    }
+  }, 500);
+}
+
+    
     // -----------------------------------------------------------------------
     // ADMIN TAB SWITCHER & TAB 1: OPERASIONAL & GAJI
     // -----------------------------------------------------------------------
